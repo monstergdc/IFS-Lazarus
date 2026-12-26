@@ -15,9 +15,6 @@ unit IFSMain;
 # MAIN:
 - [!] output raw data for reuse | dest / iterations cnt / remove duplicates
 - create release exe/bin + data
-.- [!] try build Linux
-== TBitmap: Unsupported Resourcetype: PNG Resource Name: RXSPINUP
-== replace with TSpinEdit / TFloatSpinEdit
 ---
 - colors? also by function?
 - generate formulae
@@ -29,10 +26,10 @@ interface
 
 uses
   LCLIntf, LCLType,
-  SysUtils, Classes, Graphics, Controls, Forms,
-  Dialogs, ExtCtrls, StdCtrls, Menus, Buttons, ComCtrls, ExtDlgs, ActnList,
-  RXSpin,
-  FPImage, FPWritePNG, FPWriteJPEG, //!
+  InterfaceBase, LCLPlatformDef,
+  SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
+  ExtCtrls, StdCtrls, Menus, Buttons, ComCtrls, ExtDlgs, ActnList, Spin,
+  FPImage, FPWritePNG, FPWriteJPEG,
   uIFS;
 
 
@@ -50,8 +47,10 @@ type
     AcLoadIFS: TAction;
     AcSaveImage: TAction;
     AcSaveIFS: TAction;
+    AcAbout: TAction;
     cbFlipX: TCheckBox;
     cbFlipY: TCheckBox;
+    FloatSpinEditScale: TFloatSpinEdit;
     Image1: TImage;
     Label2: TLabel;
     MainMenu1: TMainMenu;
@@ -59,8 +58,14 @@ type
     MenuItem1: TMenuItem;
     MenuItem2: TMenuItem;
     MenuItem3: TMenuItem;
+    MenuItem4: TMenuItem;
+    MenuItem5: TMenuItem;
     SaveDialog1: TSaveDialog;
     ScrollBox1: TScrollBox;
+    SpinEditH: TSpinEdit;
+    SpinEditW: TSpinEdit;
+    SpinEditX0: TSpinEdit;
+    SpinEditY0: TSpinEdit;
     START1: TMenuItem;
     STOP1: TMenuItem;
     CLEAR1: TMenuItem;
@@ -77,13 +82,8 @@ type
     OpenDialog1: TOpenDialog;
     PanelTop: TPanel;
     Label1: TLabel;
-    Edit1: TEdit;
-    CheckBox1: TCheckBox;
-    RxSpinEditX0: TRxSpinEdit;
-    RxSpinEditY0: TRxSpinEdit;
+    cbAutoCenter: TCheckBox;
     Label5: TLabel;
-    RxSpinEditW: TRxSpinEdit;
-    RxSpinEditH: TRxSpinEdit;
     ActionList1: TActionList;
     ToolBar1: TToolBar;
     ToolButton1: TToolButton;
@@ -101,6 +101,7 @@ type
     ToolButton7: TToolButton;
     ToolButton8: TToolButton;
     ToolButton9: TToolButton;
+    procedure AcAboutExecute(Sender: TObject);
     procedure AcClearExecute(Sender: TObject);
     procedure AcContinueExecute(Sender: TObject);
     procedure AcLoadIFSExecute(Sender: TObject);
@@ -115,7 +116,6 @@ type
     procedure Timer1Timer(Sender: TObject);
   private
     FIFS: TIFS;
-    sca: single;
     w, h, w2, h2: integer;
     procedure IFSToImage(XY: TIFSPoint);
     procedure SetData;
@@ -136,6 +136,8 @@ resourcestring
   TXT_UNSUPPORTED_FMT = 'Unsupported image format: ';
   TXT_ITERATIONS = 'Iterations: ';
   TXT_BADDATA = 'Some data was not parsed properly:';
+  TXT_PLATFORM = 'Platform: ';
+  TXT_SCREEN = 'Screen: ';
 
 
 procedure SplitByChar(const S: string; Delim: Char; OutList: TStrings);
@@ -146,12 +148,23 @@ begin
   OutList.DelimitedText := S;
 end;
 
+function GetWidgetSet: string;
+var
+  PlatformType: TLCLPlatform;
+  DisplayName: string;
+begin
+  PlatformType := WidgetSet.LCLPlatform;
+  DisplayName := LCLPlatformDisplayNames[PlatformType]; // e.g., 'gtk2', 'qt5', 'win32/win64'
+  result := DisplayName;
+end;
+
 procedure TForm1.FormCreate(Sender: TObject);
 var i: integer;
 begin
   FIFS := TIFS.Create;
   FIFS.SetDrawCallback(@IFSToImage);
 
+  //built-in fern example
   MemoParam.Lines.Clear;
   MemoParam.Lines.Add(' 0.85,  0.04, -0.04, 0.85, 0, 1.6,  0.85'); //2
   MemoParam.Lines.Add('-0.15,  0.28,  0.26, 0.24, 0, 0.44, 0.07'); //4
@@ -187,18 +200,18 @@ procedure TForm1.AcClearExecute(Sender: TObject);
 begin
   FIFS.Reset;
 
-  w := RxSpinEditW.AsInteger;
-  h := RxSpinEditH.AsInteger;
+  w := SpinEditW.Value;
+  h := SpinEditH.Value;
 
-  if CheckBox1.Checked then
+  if cbAutoCenter.Checked then
   begin
     w2 := w div 2;
     h2 := h div 2;
   end
   else
   begin
-    w2 := RxSpinEditX0.AsInteger;
-    h2 := RxSpinEditY0.AsInteger;
+    w2 := SpinEditX0.Value;
+    h2 := SpinEditY0.Value;
   end;
 
   Image1.Width := w;
@@ -208,6 +221,28 @@ begin
 
   Image1.Picture.Bitmap.Canvas.Brush.Color := clWhite;
   Image1.Picture.Bitmap.Canvas.FillRect(RECT(0, 0, w, h));
+end;
+
+procedure TForm1.AcAboutExecute(Sender: TObject);
+  function Bitness: string;
+  begin
+    if sizeof(pointer) = 8 then
+      result := ' 64bit'
+    else
+      if sizeof(pointer) = 4 then result := ' 32bit'
+      else
+        result := '';
+  end;
+
+begin
+  showmessage(
+    'IFS Fractal Generator v1.0.0'#13#10+
+    '(c)1996-2026 MoNsTeR/GDC'#13#10+
+    TXT_PLATFORM + {$i %FPCTARGETOS%} + '/' + {$i %FPCTARGETCPU%} + ' FPC: ' + {$I %FPCVERSION%}+
+    Bitness+ #13#10+
+    'WidgetSet: '+GetWidgetSet + #13#10 +
+    TXT_SCREEN + inttostr(screen.Width) + 'x' + inttostr(screen.Height)
+  );
 end;
 
 procedure TForm1.AcLoadIFSExecute(Sender: TObject);
@@ -294,11 +329,15 @@ end;
 
 procedure TForm1.IFSToImage(XY: TIFSPoint);
 const FLIP: array[false..true] of integer = (1, -1);
+var sca: single;
 begin
+  sca := FloatSpinEditScale.Value;
+  //Image1.Picture.Bitmap.BeginUpdate(true);
   Image1.Picture.Bitmap.Canvas.Pixels[
     Round(w2 + FLIP[cbFlipX.Checked] * sca * XY.X),
     Round(h2 + FLIP[cbFlipY.Checked] * sca * XY.Y)
   ] := clBlack;
+  //Image1.Picture.Bitmap.EndUpdate(true);
 end;
 
 procedure TForm1.Timer1Timer(Sender: TObject);
@@ -320,12 +359,6 @@ var
   T: TIFSTransform;
 begin
   AcClear.Execute;
-
-  try
-    sca := StrToFloat(Edit1.text);
-  except
-    sca := 1;
-  end;
 
   TS := TStringList.Create;
   try
