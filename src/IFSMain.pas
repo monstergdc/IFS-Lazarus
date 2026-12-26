@@ -1,0 +1,368 @@
+unit IFSMain;
+
+//IFS fractals in Delphi/Lazarus, v1.0.0
+//(c)1996-2026 MoNsTeR/GDC, Jakub Noniewicz, jnoniewicz@gmail.com
+//this code is very old, problably started 1996-1999
+//update: 20060623 (first Delphi 3 -> 7 version?)
+//update: 20060703
+//update: 20261226 (IFS class extracted, Lazarus version)
+
+
+//note: was built with Lazarus 1.8.2 / FPC 3.0.4, should work with newer as well
+//note: see https://larryriddle.agnesscott.org/ifs/ifs.htm
+
+{todo:
+# MAIN:
+.- [!] to git
+.- generate messy formulae
+- flip y opt / also x ?
+- output raw data for reuse
+- verify if parsed ok - info if errors
+.- more examples
+}
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  LCLIntf, LCLType,
+  SysUtils, Classes, Graphics, Controls, Forms,
+  Dialogs, ExtCtrls, StdCtrls, Menus, Buttons, ComCtrls, ExtDlgs, ActnList,
+  RXSpin,
+  FPImage, FPWritePNG, FPWriteJPEG, //!
+  uIFS;
+
+
+type
+
+  { TForm1 }
+
+  TForm1 = class(TForm)
+    AcClose: TAction;
+    AcSetData: TAction;
+    AcContinue: TAction;
+    AcStart: TAction;
+    AcStop: TAction;
+    AcClear: TAction;
+    AcLoadIFS: TAction;
+    AcSaveImage: TAction;
+    AcSaveIFS: TAction;
+    Image1: TImage;
+    Label2: TLabel;
+    MainMenu1: TMainMenu;
+    MemoParam: TMemo;
+    MenuItem1: TMenuItem;
+    MenuItem2: TMenuItem;
+    MenuItem3: TMenuItem;
+    SaveDialog1: TSaveDialog;
+    ScrollBox1: TScrollBox;
+    START1: TMenuItem;
+    STOP1: TMenuItem;
+    CLEAR1: TMenuItem;
+    Timer1: TTimer;
+    CONTINUE1: TMenuItem;
+    File1: TMenuItem;
+    go1: TMenuItem;
+    StatusBar1: TStatusBar;
+    SavePictureDialog1: TSavePictureDialog;
+    Exit1: TMenuItem;
+    N1: TMenuItem;
+    SaveBMP1: TMenuItem;
+    LoadIFSdata1: TMenuItem;
+    OpenDialog1: TOpenDialog;
+    PanelTop: TPanel;
+    Label1: TLabel;
+    Edit1: TEdit;
+    CheckBox1: TCheckBox;
+    RxSpinEditX0: TRxSpinEdit;
+    RxSpinEditY0: TRxSpinEdit;
+    Label5: TLabel;
+    RxSpinEditW: TRxSpinEdit;
+    RxSpinEditH: TRxSpinEdit;
+    ActionList1: TActionList;
+    ToolBar1: TToolBar;
+    ToolButton1: TToolButton;
+    ToolButton10: TToolButton;
+    ToolButton11: TToolButton;
+    ToolButton12: TToolButton;
+    ToolButton13: TToolButton;
+    ToolButton14: TToolButton;
+    ToolButton15: TToolButton;
+    ToolButton2: TToolButton;
+    ToolButton3: TToolButton;
+    ToolButton4: TToolButton;
+    ToolButton5: TToolButton;
+    ToolButton6: TToolButton;
+    ToolButton7: TToolButton;
+    ToolButton8: TToolButton;
+    ToolButton9: TToolButton;
+    procedure AcClearExecute(Sender: TObject);
+    procedure AcContinueExecute(Sender: TObject);
+    procedure AcLoadIFSExecute(Sender: TObject);
+    procedure AcSaveIFSExecute(Sender: TObject);
+    procedure AcSaveImageExecute(Sender: TObject);
+    procedure AcSetDataExecute(Sender: TObject);
+    procedure AcStartExecute(Sender: TObject);
+    procedure AcStopExecute(Sender: TObject);
+    procedure FormCreate(Sender: TObject);
+    procedure FormDestroy(Sender: TObject);
+    procedure AcCloseExecute(Sender: TObject);
+    procedure Timer1Timer(Sender: TObject);
+  private
+    FIFS: TIFS;
+    sca: single;
+    w, h, w2, h2: integer;
+    procedure IFSToImage(XY: TIFSPoint);
+    procedure SetData;
+  public
+  end;
+
+var
+  Form1: TForm1;
+
+
+implementation
+
+{$R *.lfm}
+
+
+procedure SplitByChar(const S: string; Delim: Char; OutList: TStrings);
+begin
+  OutList.Clear;
+  OutList.Delimiter := Delim;
+  OutList.StrictDelimiter := True;
+  OutList.DelimitedText := S;
+end;
+
+procedure TForm1.FormCreate(Sender: TObject);
+var i: integer;
+begin
+  FIFS := TIFS.Create;
+  FIFS.SetDrawCallback(@IFSToImage);
+
+  MemoParam.Lines.Clear;
+  MemoParam.Lines.Add(' 0.85,  0.04, -0.04, 0.85, 0, 1.6,  0.85'); //2
+  MemoParam.Lines.Add('-0.15,  0.28,  0.26, 0.24, 0, 0.44, 0.07'); //4
+  MemoParam.Lines.Add(' 0.2,  -0.26,  0.23, 0.22, 0, 1.6,  0.07'); //3
+  MemoParam.Lines.Add(' 0,     0,     0,    0.16, 0, 0,    0.01'); //1
+
+  //test
+(*
+  MemoParam.Lines.Clear;
+  for i := 1 to 10 do
+  begin
+    MemoParam.Lines.Add(
+      formatfloat('0.000', 2*random-2*random)+', '+
+      formatfloat('0.000', 2*random-2*random)+', '+
+      formatfloat('0.000', 2*random-2*random)+', '+
+      formatfloat('0.000', 2*random-2*random)+', '+
+      formatfloat('0.000', 2*random-2*random)+', '+
+      formatfloat('0.000', 2*random-2*random)+', '+
+      '0.1'
+    );
+  end;
+*)
+
+  AcClear.Execute;
+  AcSetData.Execute;
+
+  SavePictureDialog1.DefaultExt := 'png';
+  SavePictureDialog1.Filter :=
+    'PNG image (*.png)|*.png|' +
+    'JPEG image (*.jpg)|*.jpg|' +
+    'Bitmap (*.bmp)|*.bmp';
+
+  SaveDialog1.DefaultExt := 'ifx';
+  SaveDialog1.Filter :=
+    'IFS file (*.ifs)|*.ifs|' +
+    'Text (*.txt)|*.txt';
+end;
+
+procedure TForm1.AcSetDataExecute(Sender: TObject);
+begin
+  SetData;
+end;
+
+procedure TForm1.AcContinueExecute(Sender: TObject);
+begin
+  FIFS.ContinueCalculation;
+end;
+
+procedure TForm1.AcClearExecute(Sender: TObject);
+begin
+  FIFS.Reset;
+
+  w := RxSpinEditW.AsInteger;
+  h := RxSpinEditH.AsInteger;
+
+  if CheckBox1.Checked then
+  begin
+    w2 := w div 2;
+    h2 := h div 2;
+  end
+  else
+  begin
+    w2 := RxSpinEditX0.AsInteger;
+    h2 := RxSpinEditY0.AsInteger;
+  end;
+
+  Image1.Width := w;
+  Image1.Height := h;
+  Image1.Picture.Bitmap.Width := w;
+  Image1.Picture.Bitmap.Height := h;
+
+  Image1.Picture.Bitmap.Canvas.Brush.Color := clWhite;
+  Image1.Picture.Bitmap.Canvas.FillRect(RECT(0, 0, w, h));
+end;
+
+procedure TForm1.AcLoadIFSExecute(Sender: TObject);
+begin
+  if OpenDialog1.Execute then
+  try
+    MemoParam.Lines.LoadFromFile(OpenDialog1.FileName);
+  except
+    on E: Exception do MessageDlg('Error: '+E.Message, mtError, [mbOK], 0);
+  end;
+end;
+
+procedure TForm1.AcSaveIFSExecute(Sender: TObject);
+begin
+  if SaveDialog1.Execute then
+  try
+    MemoParam.Lines.SaveToFile(SaveDialog1.FileName);
+  except
+    on E: Exception do MessageDlg('Error: '+E.Message, mtError, [mbOK], 0);
+  end;
+end;
+
+procedure TForm1.AcSaveImageExecute(Sender: TObject);
+var
+  Ext: string;
+  PNG: TPortableNetworkGraphic;
+  JPG: TJPEGImage;
+begin
+  if not SavePictureDialog1.Execute then
+    Exit;
+
+  Ext := LowerCase(ExtractFileExt(SavePictureDialog1.FileName));
+
+  try
+    if Ext = '.png' then
+    begin
+      PNG := TPortableNetworkGraphic.Create;
+      try
+        PNG.Assign(Image1.Picture.Bitmap);
+        PNG.SaveToFile(SavePictureDialog1.FileName);
+      finally
+        PNG.Free;
+      end;
+    end
+    else
+    if (Ext = '.jpg') or (Ext = '.jpeg') then
+    begin
+      JPG := TJPEGImage.Create;
+      try
+        JPG.Assign(Image1.Picture.Bitmap);
+        JPG.CompressionQuality := 99;
+        JPG.SaveToFile(SavePictureDialog1.FileName);
+      finally
+        JPG.Free;
+      end;
+    end
+    else
+    if Ext = '.bmp' then
+    begin
+      Image1.Picture.Bitmap.SaveToFile(SavePictureDialog1.FileName);
+    end
+    else
+      raise Exception.Create('Unsupported image format: ' + Ext);
+  except
+    on E: Exception do MessageDlg('Error: '+E.Message, mtError, [mbOK], 0);
+  end;
+end;
+
+procedure TForm1.AcStartExecute(Sender: TObject);
+begin
+  FIFS.Start;
+end;
+
+procedure TForm1.AcStopExecute(Sender: TObject);
+begin
+  FIFS.Stop;
+end;
+
+procedure TForm1.FormDestroy(Sender: TObject);
+begin
+  FIFS.Free;
+end;
+
+procedure TForm1.IFSToImage(XY: TIFSPoint);
+begin
+  Image1.Picture.Bitmap.Canvas.Pixels[w2 + Round(sca * XY.X), Round(h2 + sca * XY.Y)] := clBlack;
+end;
+
+procedure TForm1.Timer1Timer(Sender: TObject);
+begin
+  FIFS.Calculate(15000); 
+  StatusBar1.SimpleText := 'Iterations: ' + IntToStr(FIFS.Iterations);
+end;
+
+procedure TForm1.AcCloseExecute(Sender: TObject);
+begin
+  close;
+end;
+
+procedure TForm1.SetData;
+var
+  I, L: Integer;
+  S: String;
+  TS: TStringList;
+  T: TIFSTransform;
+begin
+  AcClear.Execute;
+
+  try
+    sca := StrToFloat(Edit1.text);
+  except
+    sca := 1;
+  end;
+
+  TS := TStringList.Create;
+  try
+    for I := MemoParam.Lines.Count - 1 downto 0 do
+      if Trim(MemoParam.Lines[I]) = '' then
+        MemoParam.Lines.Delete(I);
+
+    L := MemoParam.Lines.Count;
+    if L > MaxTran then L := MaxTran;
+
+    FIFS.Clear;
+    FIFS.SetTransformCount(L);
+
+    for I := 1 to L do
+    begin
+      S := MemoParam.Lines[I - 1];
+      SplitByChar(S+' ', ',', TS);
+      if TS.Count < 7 then
+        Continue;
+
+      T.A := StrToFloat(Trim(TS[0]));
+      T.B := StrToFloat(Trim(TS[1]));
+      T.C := StrToFloat(Trim(TS[2]));
+      T.D := StrToFloat(Trim(TS[3]));
+      T.E := StrToFloat(Trim(TS[4]));
+      T.F := StrToFloat(Trim(TS[5]));
+      T.P := StrToFloat(Trim(TS[6]));
+
+      FIFS.SetTransform(I, T);
+    end;
+
+  finally
+    TS.Free;
+  end;
+end;
+
+
+end.
+
