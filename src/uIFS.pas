@@ -1,5 +1,10 @@
 unit uIFS;
 
+//IFS fractals in Lazarus, v1.0.0
+//(c)1996-2026 MoNsTeR/GDC, Jakub Noniewicz, jnoniewicz@gmail.com
+//this code is very old, problably started 1996-1999
+//update: 20261226 (recreated)
+
 {$mode objfpc}{$H+}
 
 interface

@@ -1,6 +1,6 @@
 unit IFSMain;
 
-//IFS fractals in Delphi/Lazarus, v1.0.0
+//IFS fractals in Lazarus, v1.0.0
 //(c)1996-2026 MoNsTeR/GDC, Jakub Noniewicz, jnoniewicz@gmail.com
 //this code is very old, problably started 1996-1999
 //update: 20060623 (first Delphi 3 -> 7 version?)
@@ -13,12 +13,14 @@ unit IFSMain;
 
 {todo:
 # MAIN:
-.- [!] to git
-.- generate messy formulae
-- flip y opt / also x ?
-- output raw data for reuse
-- verify if parsed ok - info if errors
-.- more examples
+- [!] output raw data for reuse | dest / iterations cnt / remove duplicates
+- create release exe/bin + data
+.- [!] try build Linux
+== TBitmap: Unsupported Resourcetype: PNG Resource Name: RXSPINUP
+== replace with TSpinEdit / TFloatSpinEdit
+---
+- colors? also by function?
+- generate formulae
 }
 
 {$mode objfpc}{$H+}
@@ -48,6 +50,8 @@ type
     AcLoadIFS: TAction;
     AcSaveImage: TAction;
     AcSaveIFS: TAction;
+    cbFlipX: TCheckBox;
+    cbFlipY: TCheckBox;
     Image1: TImage;
     Label2: TLabel;
     MainMenu1: TMainMenu;
@@ -127,6 +131,13 @@ implementation
 {$R *.lfm}
 
 
+resourcestring
+  TXT_ERROR = 'Error: ';
+  TXT_UNSUPPORTED_FMT = 'Unsupported image format: ';
+  TXT_ITERATIONS = 'Iterations: ';
+  TXT_BADDATA = 'Some data was not parsed properly:';
+
+
 procedure SplitByChar(const S: string; Delim: Char; OutList: TStrings);
 begin
   OutList.Clear;
@@ -147,23 +158,6 @@ begin
   MemoParam.Lines.Add(' 0.2,  -0.26,  0.23, 0.22, 0, 1.6,  0.07'); //3
   MemoParam.Lines.Add(' 0,     0,     0,    0.16, 0, 0,    0.01'); //1
 
-  //test
-(*
-  MemoParam.Lines.Clear;
-  for i := 1 to 10 do
-  begin
-    MemoParam.Lines.Add(
-      formatfloat('0.000', 2*random-2*random)+', '+
-      formatfloat('0.000', 2*random-2*random)+', '+
-      formatfloat('0.000', 2*random-2*random)+', '+
-      formatfloat('0.000', 2*random-2*random)+', '+
-      formatfloat('0.000', 2*random-2*random)+', '+
-      formatfloat('0.000', 2*random-2*random)+', '+
-      '0.1'
-    );
-  end;
-*)
-
   AcClear.Execute;
   AcSetData.Execute;
 
@@ -176,7 +170,7 @@ begin
   SaveDialog1.DefaultExt := 'ifx';
   SaveDialog1.Filter :=
     'IFS file (*.ifs)|*.ifs|' +
-    'Text (*.txt)|*.txt';
+    'Text file (*.txt)|*.txt';
 end;
 
 procedure TForm1.AcSetDataExecute(Sender: TObject);
@@ -221,8 +215,9 @@ begin
   if OpenDialog1.Execute then
   try
     MemoParam.Lines.LoadFromFile(OpenDialog1.FileName);
+    SetData;
   except
-    on E: Exception do MessageDlg('Error: '+E.Message, mtError, [mbOK], 0);
+    on E: Exception do MessageDlg(TXT_ERROR+E.Message, mtError, [mbOK], 0);
   end;
 end;
 
@@ -232,7 +227,7 @@ begin
   try
     MemoParam.Lines.SaveToFile(SaveDialog1.FileName);
   except
-    on E: Exception do MessageDlg('Error: '+E.Message, mtError, [mbOK], 0);
+    on E: Exception do MessageDlg(TXT_ERROR+E.Message, mtError, [mbOK], 0);
   end;
 end;
 
@@ -276,9 +271,9 @@ begin
       Image1.Picture.Bitmap.SaveToFile(SavePictureDialog1.FileName);
     end
     else
-      raise Exception.Create('Unsupported image format: ' + Ext);
+      raise Exception.Create(TXT_UNSUPPORTED_FMT + Ext);
   except
-    on E: Exception do MessageDlg('Error: '+E.Message, mtError, [mbOK], 0);
+    on E: Exception do MessageDlg(TXT_ERROR+E.Message, mtError, [mbOK], 0);
   end;
 end;
 
@@ -298,14 +293,18 @@ begin
 end;
 
 procedure TForm1.IFSToImage(XY: TIFSPoint);
+const FLIP: array[false..true] of integer = (1, -1);
 begin
-  Image1.Picture.Bitmap.Canvas.Pixels[w2 + Round(sca * XY.X), Round(h2 + sca * XY.Y)] := clBlack;
+  Image1.Picture.Bitmap.Canvas.Pixels[
+    Round(w2 + FLIP[cbFlipX.Checked] * sca * XY.X),
+    Round(h2 + FLIP[cbFlipY.Checked] * sca * XY.Y)
+  ] := clBlack;
 end;
 
 procedure TForm1.Timer1Timer(Sender: TObject);
 begin
-  FIFS.Calculate(15000); 
-  StatusBar1.SimpleText := 'Iterations: ' + IntToStr(FIFS.Iterations);
+  FIFS.Calculate(15000);
+  StatusBar1.SimpleText := TXT_ITERATIONS + IntToStr(FIFS.Iterations);
 end;
 
 procedure TForm1.AcCloseExecute(Sender: TObject);
@@ -316,7 +315,7 @@ end;
 procedure TForm1.SetData;
 var
   I, L: Integer;
-  S: String;
+  S, sBadLines: String;
   TS: TStringList;
   T: TIFSTransform;
 begin
@@ -330,6 +329,7 @@ begin
 
   TS := TStringList.Create;
   try
+    sBadLines := '';
     for I := MemoParam.Lines.Count - 1 downto 0 do
       if Trim(MemoParam.Lines[I]) = '' then
         MemoParam.Lines.Delete(I);
@@ -345,7 +345,10 @@ begin
       S := MemoParam.Lines[I - 1];
       SplitByChar(S+' ', ',', TS);
       if TS.Count < 7 then
+      begin
+        sBadLines := sBadLines + trim(S) + #13#10;
         Continue;
+      end;
 
       T.A := StrToFloat(Trim(TS[0]));
       T.B := StrToFloat(Trim(TS[1]));
@@ -361,6 +364,9 @@ begin
   finally
     TS.Free;
   end;
+
+  if trim(sBadLines) <> '' then
+    MessageDlg(TXT_BADDATA + #13#10 + trim(sBadLines), mtWarning, [mbOK], 0);
 end;
 
 
