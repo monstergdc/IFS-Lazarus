@@ -13,9 +13,9 @@ unit IFSMain;
 
 {todo:
 # MAIN:
-- [!] output raw data for reuse | dest / iterations cnt / remove duplicates
+- [!] output raw data for reuse | dest / iterations cnt / remove duplicates (opt)
 - create release exe/bin + data
----
+- draw on thread not timer + multiple at once?
 - colors? also by function?
 - generate formulae
 }
@@ -180,7 +180,7 @@ begin
     'JPEG image (*.jpg)|*.jpg|' +
     'Bitmap (*.bmp)|*.bmp';
 
-  SaveDialog1.DefaultExt := 'ifx';
+  SaveDialog1.DefaultExt := 'ifs';
   SaveDialog1.Filter :=
     'IFS file (*.ifs)|*.ifs|' +
     'Text file (*.txt)|*.txt';
