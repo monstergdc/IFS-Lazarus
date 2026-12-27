@@ -6,6 +6,7 @@ unit IFSMain;
 //update: 20060623 (first Delphi 3 -> 7 version?)
 //update: 20060703
 //update: 20261226 (IFS class extracted, Lazarus version)
+//update: 20261227
 
 
 //note: was built with Lazarus 1.8.2 / FPC 3.0.4, should work with newer as well
@@ -13,7 +14,6 @@ unit IFSMain;
 
 {todo:
 # MAIN:
-- [!] output raw data for reuse | dest / iterations cnt / remove duplicates (opt)
 - create release exe/bin + data
 - draw on thread not timer + multiple at once?
 - colors? also by function?
@@ -28,12 +28,23 @@ uses
   LCLIntf, LCLType,
   InterfaceBase, LCLPlatformDef,
   SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
-  ExtCtrls, StdCtrls, Menus, Buttons, ComCtrls, ExtDlgs, ActnList, Spin,
+  ExtCtrls, StdCtrls, Menus, Buttons, ComCtrls, ExtDlgs, ActnList, Spin, ButtonPanel,
   FPImage, FPWritePNG, FPWriteJPEG,
+  Types,
   uIFS;
 
 
 type
+
+  TPointArray = array of TPoint;
+
+  TGenParams = record
+    IterationsCount: Integer;
+    SortLines: Boolean;
+    RemoveDuplicates: Boolean;
+    RowPrefix: string;
+    RowSuffix: string;
+  end;
 
   { TForm1 }
 
@@ -48,6 +59,7 @@ type
     AcSaveImage: TAction;
     AcSaveIFS: TAction;
     AcAbout: TAction;
+    AcExportData: TAction;
     cbFlipX: TCheckBox;
     cbFlipY: TCheckBox;
     FloatSpinEditScale: TFloatSpinEdit;
@@ -60,6 +72,7 @@ type
     MenuItem3: TMenuItem;
     MenuItem4: TMenuItem;
     MenuItem5: TMenuItem;
+    MenuItem6: TMenuItem;
     SaveDialog1: TSaveDialog;
     ScrollBox1: TScrollBox;
     SpinEditH: TSpinEdit;
@@ -83,7 +96,6 @@ type
     PanelTop: TPanel;
     Label1: TLabel;
     cbAutoCenter: TCheckBox;
-    Label5: TLabel;
     ActionList1: TActionList;
     ToolBar1: TToolBar;
     ToolButton1: TToolButton;
@@ -104,6 +116,7 @@ type
     procedure AcAboutExecute(Sender: TObject);
     procedure AcClearExecute(Sender: TObject);
     procedure AcContinueExecute(Sender: TObject);
+    procedure AcExportDataExecute(Sender: TObject);
     procedure AcLoadIFSExecute(Sender: TObject);
     procedure AcSaveIFSExecute(Sender: TObject);
     procedure AcSaveImageExecute(Sender: TObject);
@@ -116,9 +129,13 @@ type
     procedure Timer1Timer(Sender: TObject);
   private
     FIFS: TIFS;
+    FIFSExport: TIFS;
     w, h, w2, h2: integer;
+    outData: TPointArray;
     procedure IFSToImage(XY: TIFSPoint);
     procedure SetData;
+    procedure IFSToData(XY: TIFSPoint);
+    procedure ExportPoints(count: LongInt; const FileName, rowPrefix, rowSuffix: string; isSorted, noDuplicates: boolean);
   public
   end;
 
@@ -138,6 +155,7 @@ resourcestring
   TXT_BADDATA = 'Some data was not parsed properly:';
   TXT_PLATFORM = 'Platform: ';
   TXT_SCREEN = 'Screen: ';
+  TXT_WIDGETSET = 'WidgetSet: ';
 
 
 procedure SplitByChar(const S: string; Delim: Char; OutList: TStrings);
@@ -164,6 +182,9 @@ begin
   FIFS := TIFS.Create;
   FIFS.SetDrawCallback(@IFSToImage);
 
+  FIFSExport := TIFS.Create;
+  FIFSExport.SetDrawCallback(@IFSToData);
+
   //built-in fern example
   MemoParam.Lines.Clear;
   MemoParam.Lines.Add(' 0.85,  0.04, -0.04, 0.85, 0, 1.6,  0.85'); //2
@@ -179,11 +200,6 @@ begin
     'PNG image (*.png)|*.png|' +
     'JPEG image (*.jpg)|*.jpg|' +
     'Bitmap (*.bmp)|*.bmp';
-
-  SaveDialog1.DefaultExt := 'ifs';
-  SaveDialog1.Filter :=
-    'IFS file (*.ifs)|*.ifs|' +
-    'Text file (*.txt)|*.txt';
 end;
 
 procedure TForm1.AcSetDataExecute(Sender: TObject);
@@ -194,6 +210,140 @@ end;
 procedure TForm1.AcContinueExecute(Sender: TObject);
 begin
   FIFS.ContinueCalculation;
+end;
+
+
+
+function ShowParamsDialog(AOwner: TComponent; var AParams: TGenParams): Boolean;
+var
+  Dlg: TForm;
+  GridPanel: TCustomControl;
+  lblIter, lblPrefix, lblSuffix: TLabel;
+  seIterations: TSpinEdit;
+  chkSort, chkRemoveDup: TCheckBox;
+  edtPrefix, edtSuffix: TEdit;
+  Buttons: TButtonPanel;
+
+  procedure AddSpacer;
+  var
+    S: TLabel;
+  begin
+    S := TLabel.Create(Dlg);
+    S.Parent := GridPanel;
+    S.Caption := '';
+  end;
+
+begin
+  Result := False;
+  Dlg := TForm.CreateNew(AOwner);
+  try
+    Dlg.Caption := 'Parameters';
+    Dlg.Position := poOwnerFormCenter;
+    Dlg.BorderStyle := bsDialog;
+    Dlg.AutoSize := True;
+    Dlg.Constraints.MinWidth := 340;
+
+    // Two-column auto-sized container for labels and inputs
+    GridPanel := TCustomControl.Create(Dlg);
+    GridPanel.Parent := Dlg;
+    GridPanel.Align := alClient;
+    GridPanel.AutoSize := True;
+    GridPanel.BorderSpacing.Around := 12;
+    GridPanel.ChildSizing.Layout := cclLeftToRightThenTopToBottom;
+    GridPanel.ChildSizing.ControlsPerLine := 2;
+    GridPanel.ChildSizing.HorizontalSpacing := 10;
+    GridPanel.ChildSizing.VerticalSpacing := 8;
+    GridPanel.ChildSizing.EnlargeHorizontal := crsHomogenousChildResize;
+
+    // 1. Iterations count (TSpinEdit, MaxValue = MaxInt)
+    lblIter := TLabel.Create(Dlg);
+    lblIter.Parent := GridPanel;
+    lblIter.Caption := 'Iterations count:';
+    lblIter.Layout := tlCenter;
+
+    seIterations := TSpinEdit.Create(Dlg);
+    seIterations.Parent := GridPanel;
+    seIterations.MinValue := 0;
+    seIterations.MaxValue := MaxInt;
+    seIterations.Value := AParams.IterationsCount;
+    lblIter.FocusControl := seIterations;
+
+    // 2. Sort (optional TCheckBox)
+    AddSpacer;
+    chkSort := TCheckBox.Create(Dlg);
+    chkSort.Parent := GridPanel;
+    chkSort.Caption := 'Sort (optional)';
+    chkSort.Checked := AParams.SortLines;
+
+    // 3. Remove duplicates (optional TCheckBox)
+    AddSpacer;
+    chkRemoveDup := TCheckBox.Create(Dlg);
+    chkRemoveDup.Parent := GridPanel;
+    chkRemoveDup.Caption := 'Remove duplicates (optional)';
+    chkRemoveDup.Checked := AParams.RemoveDuplicates;
+
+    // 4. rowPrefix (TEdit)
+    lblPrefix := TLabel.Create(Dlg);
+    lblPrefix.Parent := GridPanel;
+    lblPrefix.Caption := 'Row prefix:';
+    lblPrefix.Layout := tlCenter;
+
+    edtPrefix := TEdit.Create(Dlg);
+    edtPrefix.Parent := GridPanel;
+    edtPrefix.Text := AParams.RowPrefix;
+    lblPrefix.FocusControl := edtPrefix;
+
+    // 5. rowSuffix (TEdit)
+    lblSuffix := TLabel.Create(Dlg);
+    lblSuffix.Parent := GridPanel;
+    lblSuffix.Caption := 'Row suffix:';
+    lblSuffix.Layout := tlCenter;
+
+    edtSuffix := TEdit.Create(Dlg);
+    edtSuffix.Parent := GridPanel;
+    edtSuffix.Text := AParams.RowSuffix;
+    lblSuffix.FocusControl := edtSuffix;
+
+    // Standard OK / Cancel buttons
+    Buttons := TButtonPanel.Create(Dlg);
+    Buttons.Parent := Dlg;
+    Buttons.ShowButtons := [pbOK, pbCancel];
+    Buttons.ShowBevel := False;
+    Buttons.BorderSpacing.Around := 8;
+
+    if Dlg.ShowModal = mrOK then
+    begin
+      AParams.IterationsCount := seIterations.Value;
+      AParams.SortLines := chkSort.Checked;
+      AParams.RemoveDuplicates := chkRemoveDup.Checked;
+      AParams.RowPrefix := edtPrefix.Text;
+      AParams.RowSuffix := edtSuffix.Text;
+      Result := True;
+    end;
+  finally
+    Dlg.Free;
+  end;
+end;
+
+procedure TForm1.AcExportDataExecute(Sender: TObject);
+var P: TGenParams;
+begin
+  SaveDialog1.DefaultExt := 'txt';
+  SaveDialog1.Filter := 'Text file (*.txt)|*.txt';
+  SaveDialog1.InitialDir := ExtractFilePath(Application.ExeName);
+  SaveDialog1.FileName := 'ifs-data.txt';
+
+  P.IterationsCount := 1024;
+  P.SortLines := true;
+  P.RemoveDuplicates := true;
+  P.RowPrefix := 'db ';
+  P.RowSuffix := '';
+
+  if ShowParamsDialog(Self, P) then
+  if SaveDialog1.Execute then
+  begin
+    ExportPoints(P.IterationsCount, SaveDialog1.FileName, P.RowPrefix, P.RowSuffix, P.SortLines, P.RemoveDuplicates);
+  end;
 end;
 
 procedure TForm1.AcClearExecute(Sender: TObject);
@@ -236,11 +386,11 @@ procedure TForm1.AcAboutExecute(Sender: TObject);
 
 begin
   showmessage(
-    'IFS Fractal Generator v1.0.0'#13#10+
-    '(c)1996-2026 MoNsTeR/GDC'#13#10+
-    TXT_PLATFORM + {$i %FPCTARGETOS%} + '/' + {$i %FPCTARGETCPU%} + ' FPC: ' + {$I %FPCVERSION%}+
-    Bitness+ #13#10+
-    'WidgetSet: '+GetWidgetSet + #13#10 +
+    'IFS Fractal Generator v1.0.0'#13#10 +
+    '(c)1996-2026 MoNsTeR/GDC'#13#10 +
+    TXT_PLATFORM + {$i %FPCTARGETOS%} + '/' + {$i %FPCTARGETCPU%} + ' FPC: ' + {$I %FPCVERSION%} +
+    Bitness + #13#10+
+    TXT_WIDGETSET + GetWidgetSet + #13#10 +
     TXT_SCREEN + inttostr(screen.Width) + 'x' + inttostr(screen.Height)
   );
 end;
@@ -258,6 +408,11 @@ end;
 
 procedure TForm1.AcSaveIFSExecute(Sender: TObject);
 begin
+  SaveDialog1.DefaultExt := 'ifs';
+  SaveDialog1.Filter :=
+    'IFS file (*.ifs)|*.ifs|' +
+    'Text file (*.txt)|*.txt';
+
   if SaveDialog1.Execute then
   try
     MemoParam.Lines.SaveToFile(SaveDialog1.FileName);
@@ -325,6 +480,7 @@ end;
 procedure TForm1.FormDestroy(Sender: TObject);
 begin
   FIFS.Free;
+  FIFSExport.Free;
 end;
 
 procedure TForm1.IFSToImage(XY: TIFSPoint);
@@ -332,12 +488,10 @@ const FLIP: array[false..true] of integer = (1, -1);
 var sca: single;
 begin
   sca := FloatSpinEditScale.Value;
-  //Image1.Picture.Bitmap.BeginUpdate(true);
   Image1.Picture.Bitmap.Canvas.Pixels[
     Round(w2 + FLIP[cbFlipX.Checked] * sca * XY.X),
     Round(h2 + FLIP[cbFlipY.Checked] * sca * XY.Y)
   ] := clBlack;
-  //Image1.Picture.Bitmap.EndUpdate(true);
 end;
 
 procedure TForm1.Timer1Timer(Sender: TObject);
@@ -402,6 +556,101 @@ begin
     MessageDlg(TXT_BADDATA + #13#10 + trim(sBadLines), mtWarning, [mbOK], 0);
 end;
 
+procedure TForm1.IFSToData(XY: TIFSPoint);
+const FLIP: array[false..true] of integer = (1, -1);
+var i: SizeInt;
+    sca: single;
+begin
+  i := FIFSExport.Iterations;
+  sca := FloatSpinEditScale.Value;
+  outData[i].x := Round(w2 + FLIP[cbFlipX.Checked] * sca * XY.X);
+  outData[i].y := Round(h2 + FLIP[cbFlipY.Checked] * sca * XY.Y);
+end;
+
+function ComparePoints(const A, B: TPoint): Integer;
+begin
+  if A.X < B.X then
+    Result := -1
+  else if A.X > B.X then
+    Result := 1
+  else if A.Y < B.Y then
+    Result := -1
+  else if A.Y > B.Y then
+    Result := 1
+  else
+    Result := 0;
+end;
+
+procedure QuickSortPoints(var Arr: TPointArray; Left, Right: SizeInt);
+var
+  I, J: SizeInt;
+  Pivot, Temp: TPoint;
+begin
+  if Left >= Right then
+    Exit;
+
+  I := Left;
+  J := Right;
+  Pivot := Arr[Left + (Right - Left) div 2];
+
+  repeat
+    while ComparePoints(Arr[I], Pivot) < 0 do
+      Inc(I);
+    while ComparePoints(Arr[J], Pivot) > 0 do
+      Dec(J);
+
+    if I <= J then
+    begin
+      Temp := Arr[I];
+      Arr[I] := Arr[J];
+      Arr[J] := Temp;
+      Inc(I);
+      Dec(J);
+    end;
+  until I > J;
+
+  if Left < J then
+    QuickSortPoints(Arr, Left, J);
+  if I < Right then
+    QuickSortPoints(Arr, I, Right);
+end;
+
+procedure SortPoints(var Arr: TPointArray);
+begin
+  if Length(Arr) > 1 then
+    QuickSortPoints(Arr, Low(Arr), High(Arr));
+end;
+
+procedure TForm1.ExportPoints(count: SizeInt; const FileName, rowPrefix, rowSuffix: string; isSorted, noDuplicates: boolean);
+var i: SizeInt;
+    TS: TStringList;
+begin
+  setlength(outData, count);
+  FIFSExport.Assign(FIFS);
+  FIFSExport.Start;
+  FIFSExport.Calculate(count);
+  FIFSExport.Stop;
+
+  TS := TStringList.Create;
+
+  if noDuplicates then TS.Duplicates := dupIgnore else TS.Duplicates := dupAccept;
+  if isSorted then
+    SortPoints(outData);
+
+  for i := 0 to count-1 do
+  begin
+    if (outData[i].x > 0) and (outData[i].y > 0) and
+       (outData[i].x < w) and (outData[i].y < h) then
+      TS.Add(rowPrefix + inttostr(outData[i].x) + ', ' + inttostr(outData[i].y) + rowSuffix);
+  end;
+
+  try
+    TS.SaveToFile(FileName);
+  except
+    on E: Exception do MessageDlg(TXT_ERROR+E.Message, mtError, [mbOK], 0);
+  end;
+  TS.Free;
+end;
 
 end.
 
