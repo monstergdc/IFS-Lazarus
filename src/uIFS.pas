@@ -3,7 +3,8 @@ unit uIFS;
 //IFS fractals in Lazarus, v1.0.0
 //(c)1996-2026 MoNsTeR/GDC, Jakub Noniewicz, jnoniewicz@gmail.com
 //this code is very old, problably started 1996-1999
-//update: 20261226 (recreated)
+//update: 20261226 (extracted/recreated)
+//update: 20261227
 
 {$mode objfpc}{$H+}
 
@@ -27,7 +28,7 @@ type
   TIFS = class
   private
     FTransforms: array[1..MaxTran] of TIFSTransform;
-    FTransformCounts: array[1..MaxTran] of LongInt;
+    FTransformCounts: array[1..MaxTran] of SizeInt;
 
     FTransformCount: Integer;
     FIterations: Int64;
@@ -41,6 +42,8 @@ type
   public
     constructor Create;
 
+    procedure Assign(from: TIFS);
+
     procedure Clear;
     procedure Reset;
     procedure Start;
@@ -51,14 +54,14 @@ type
     procedure SetTransform(Index: Integer; const Transform: TIFSTransform);
 
     function AddIteration: TIFSPoint;
-    procedure Calculate(Count: Integer);
+    procedure Calculate(Count: SizeInt);
 
     property Running: Boolean read FRunning;
     property Iterations: Int64 read FIterations;
     property CurrentPoint: TIFSPoint read FCurrentPoint;
     property TransformCount: Integer read FTransformCount;
 
-    function GetTransformCount(Index: Integer): LongInt;
+    function GetTransformCount(Index: Integer): SizeInt;
     function GetTransform(Index: Integer): TIFSTransform;
 
     procedure SetDrawCallback(PDrawCallback: TDrawCallback);
@@ -76,6 +79,17 @@ end;
 procedure TIFS.SetDrawCallback(PDrawCallback: TDrawCallback);
 begin
   FDrawCallback := PDrawCallback;
+end;
+
+procedure TIFS.Assign(from: TIFS);
+var i: Integer;
+begin
+  if not assigned(from) then exit;
+
+  self.Clear;
+  SetTransformCount(from.TransformCount);
+  for i := 1 to MaxTran do
+    SetTransform(i, from.GetTransform(i));
 end;
 
 procedure TIFS.Clear;
@@ -103,16 +117,14 @@ begin
 end;
 
 procedure TIFS.Reset;
-var
-  I: Integer;
+var I: Integer;
 begin
   FIterations := 0;
+  FCurrentPoint.X := 0;
+  FCurrentPoint.Y := 0;
 
   for I := 1 to MaxTran do
     FTransformCounts[I] := 0;
-
-  FCurrentPoint.X := 99.999 * Random;
-  FCurrentPoint.Y := 99.999 * Random;
 end;
 
 procedure TIFS.Start;
@@ -165,7 +177,7 @@ begin
     Result := FTransforms[Index];
 end;
 
-function TIFS.GetTransformCount(Index: Integer): LongInt;
+function TIFS.GetTransformCount(Index: Integer): SizeInt;
 begin
   Result := 0;
 
@@ -210,8 +222,7 @@ begin
 end;
 
 function TIFS.AddIteration: TIFSPoint;
-var
-  Selected: Integer;
+var Selected: Integer;
 begin
   Result := FCurrentPoint;
 
@@ -236,14 +247,14 @@ begin
   Result := FCurrentPoint;
 end;
 
-procedure TIFS.Calculate(Count: Integer);
-var I: Integer;
+procedure TIFS.Calculate(Count: SizeInt);
+var i: SizeInt;
     XY: TIFSPoint;
 begin
-  if Count <= 0 then
+  if Count = 0 then
     Exit;
 
-  for I := 1 to Count do
+  for i := 1 to Count do
   begin
     if not FRunning then
       Break;
@@ -254,3 +265,4 @@ begin
 end;
 
 end.
+
